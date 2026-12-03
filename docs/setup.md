@@ -20,18 +20,21 @@ started at the same time. For the complete scenario, a temporary
 `7168 + 1536 + 1536 MB` profile was used while available host memory was
 monitored before each VM was started.
 
-## Network Isolation
+## Network Topology
 
-Each virtual machine uses the following VirtualBox configuration:
+The lab interfaces use the following VirtualBox configuration:
 
 ```text
-Adapter 1: Internal Network
-Name: soc-lab
-Adapter 2: disabled
+SOC-Wazuh adapter 1: NAT (guest eth1)
+SOC-Wazuh adapter 2: Internal Network soc-lab (guest eth0)
+Other lab VMs: Internal Network soc-lab; no NAT adapter
 ```
 
-No default gateway or DNS server is configured in the guests. The output of
-`ip route` must not contain a `default` route.
+The internal interfaces have no gateway. `SOC-Wazuh` obtains its default route
+and DNS through DHCP on `eth1`; the other lab VMs have no default route.
+The guest's interface names do not follow the VirtualBox adapter numbers;
+check MAC addresses before changing an adapter assignment. NAT permits outbound
+connections, including to reachable private networks, unless separately filtered.
 
 ## Ubuntu Target
 
@@ -54,7 +57,10 @@ The Wazuh 4.14.6 official OVA was used. The appliance was assigned
 Filebeat services.
 
 Its network configuration is stored in
-[`guest-config/wazuh/20-eth0.network`](../guest-config/wazuh/20-eth0.network).
+[`guest-config/wazuh/20-eth0.network`](../guest-config/wazuh/20-eth0.network)
+and [`guest-config/wazuh/21-eth1.network`](../guest-config/wazuh/21-eth1.network).
+`eth0` remains on the `soc-lab` internal network; `eth1` uses VirtualBox NAT
+with DHCP for outbound access.
 
 ## Kali Linux
 
@@ -67,3 +73,10 @@ guest-config/kali/simulate-ssh-failures.sh
 
 The script validates the exact source and destination, generates 12 attempts,
 and exits automatically.
+
+## Windows Endpoint
+
+`SOC-Windows` uses the `soc-lab` internal network at `10.77.0.40` and has no
+NAT adapter. Its Wazuh agent was observed as Active on the manager after the
+network correction. The December 2026 failed-logon exercise and its evidence
+are documented in [Incident 03](incident-03-windows-authentication.md).
