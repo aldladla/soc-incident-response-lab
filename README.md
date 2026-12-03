@@ -1,22 +1,26 @@
 # SOC Incident Response Lab
 
-A practical Security Operations Center lab built in VirtualBox to develop
-hands-on experience with endpoint monitoring, alert triage, log correlation,
-incident investigation, and security hardening.
+**A four-VM Wazuh lab that follows security events from endpoint telemetry to
+investigation and a timed response.** Built with VirtualBox, Linux, and Windows
+to practice SOC analysis on systems controlled by the lab operator.
 
-The environment contains an event-generation system, monitored Linux and Windows
-endpoints, and a Wazuh SIEM platform. The lab VMs communicate over a dedicated
-VirtualBox internal network. The Wazuh VM also has outbound NAT access for updates and
-threat intelligence, so that VM is not fully isolated from external networks.
+[Results](#results-at-a-glance) · [Investigations](#documented-investigations) ·
+[Architecture](#lab-architecture) · [Setup](docs/setup.md)
 
-## Project Objectives
+## Results at a glance
 
-- Build a small but functional SOC monitoring environment.
-- Understand how endpoint activity becomes a SIEM alert.
-- Practice investigating authentication-related security events.
-- Map observed activity to the MITRE ATT&CK framework.
-- Document evidence, findings, and recommended remediation.
-- Maintain a safe environment for repeatable attack-and-defense exercises.
+| Investigation | Observed result | Evidence |
+| --- | --- | --- |
+| SSH authentication | 12 controlled failures produced individual alerts and a level-10 brute-force alert (`5763`). | [Incident 01](docs/incident-report.md) |
+| Automated containment | Wazuh logged a block (`651`) and automatic unblock (`652`); the observed interval was about 182 seconds. | [Incident 02](docs/incident-response-02.md) |
+| Windows authentication | Local failed logons produced individual alerts (`60122`) and one level-10 correlation alert (`100101`). | [Incident 03](docs/incident-03-windows-authentication.md) |
+
+**Featured evidence — the full Active Response lifecycle:** detection, block,
+and unblock appear together in the Wazuh dashboard.
+
+![Wazuh detection, automatic block, and unblock](docs/images/incident-02/07-full-response-lifecycle.png)
+
+These are controlled lab tests, not observations of an external intrusion.
 
 ## Lab Architecture
 
@@ -31,21 +35,24 @@ threat intelligence, so that VM is not fully isolated from external networks.
 flowchart LR
     K["SOC-Kali<br/>10.77.0.10"]
     T["SOC-Target<br/>10.77.0.20"]
-    A["Wazuh Agent"]
+    LA["Linux Wazuh agent"]
+    WA["Windows Wazuh agent"]
     W["SOC-Wazuh<br/>10.77.0.30"]
     X["SOC-Windows<br/>10.77.0.40"]
     D["Analyst Dashboard"]
 
     K -->|"Controlled SSH activity"| T
-    T -->|"System and authentication logs"| A
-    A -->|"Event forwarding"| W
-    X -->|"Windows Security events"| W
+    T -->|"System and SSH logs"| LA
+    LA -->|"Events"| W
+    X -->|"Windows Security events"| WA
+    WA -->|"Events"| W
     W -->|"Alerts and correlation"| D
 ```
 
 All four virtual machines use the VirtualBox Internal Network `soc-lab`.
-Only `SOC-Wazuh` has a second, outbound NAT adapter. The NAT adapter has no
-VirtualBox port forwarding; outbound connections may still reach other networks.
+Only `SOC-Wazuh` has outbound NAT on `eth1`; `eth0` stays on `soc-lab`.
+There is no VirtualBox port forwarding. NAT can still reach other networks
+outbound, so the Wazuh VM is not fully isolated.
 
 ## Security Controls
 
@@ -60,90 +67,32 @@ The environment was configured with the following controls:
 - Baseline snapshots allow the environment to be restored after testing.
 - VM startup is controlled to account for the host's 16 GB RAM limit.
 
-## Attack Vectors and Detection Coverage
+## Documented investigations
 
-The table separates scenarios documented with evidence in this repository from
-future exercises. The Windows authentication evidence was added in December 2026.
+Each case links to its evidence and limitations. The summaries below describe
+what was observed in the lab, not a general detection guarantee.
 
-| Attack vector or use case | Security risk | Detection source | MITRE ATT&CK | Status |
-| --- | --- | --- | --- | --- |
-| Repeated SSH password attempts | Credential guessing against a remote service | `sshd`, PAM, Wazuh correlation | `T1110 — Brute Force` | Completed |
-| Automated containment of SSH brute force | Continued access attempts after detection | Wazuh Active Response and endpoint firewall | Response to `T1110` | Completed |
-| Repeated failed Windows logons | Password guessing on a Windows endpoint | Windows Security event 4625 and Wazuh custom rule `100101` | `T1110.001 — Password Guessing` | Documented controlled test |
-| Access with valid SSH credentials | Unauthorized remote access using a compromised account | `sshd`, authentication logs | `T1078 — Valid Accounts`, `T1021.004 — SSH` | Planned |
-| Unauthorized system file changes | Persistence or configuration tampering | Wazuh File Integrity Monitoring | Mapping will be validated during the exercise | Planned |
-| Suspicious shell activity | Post-authentication command execution | Linux audit and endpoint logs | Mapping will be validated during the exercise | Planned |
+### 01 · SSH authentication failures
 
-## Completed Scenario: SSH Authentication Failures
+`SOC-Kali` generated exactly 12 failed SSH logons against `SOC-Target`. Wazuh
+recorded 11 individual alerts under rule `5760` and one correlated brute-force
+alert under rule `5763` (level 10). No successful authentication was observed
+in that test. [Read the investigation and view the evidence](docs/incident-report.md).
 
-The first scenario generated exactly 12 failed SSH login attempts from
-`SOC-Kali` against the `soc-test` account on `SOC-Target`.
-
-### Event Flow
-
-1. Kali initiated controlled SSH authentication attempts.
-2. The Ubuntu target recorded the failures through `sshd` and PAM.
-3. The Wazuh agent forwarded the endpoint events to the manager.
-4. Wazuh created individual authentication alerts and a correlated
-   brute-force alert.
-5. The events were filtered and reviewed in the Wazuh dashboard.
-6. The investigation confirmed that no login attempt was successful.
-
-### Detection Results
-
-| Rule | Level | Detection |
-| --- | ---: | --- |
-| `5760` | 5 | SSH authentication failed |
-| `5551` | 10 | Multiple PAM authentication failures in a short period |
-| `5763` | 10 | SSH brute-force activity detected |
-
-The 12 attempts appeared as 11 events under rule `5760` and one correlated
-event under rule `5763`.
-
-```text
-11 × rule 5760 + 1 × rule 5763 = 12 authentication attempts
-```
-
-### Investigation Findings
-
-| Field | Observed value |
-| --- | --- |
-| Source | `SOC-Kali`, `10.77.0.10` |
-| Destination | `SOC-Target`, `10.77.0.20` |
-| Target account | `soc-test` |
-| Service | SSH |
-| Authentication attempts | 12 |
-| Successful authentication | No |
-| Assessment | True positive generated by an authorized simulation |
-
-![Wazuh rule 5763 alert](docs/images/incident-01/06-rule-5763-dashboard.png)
-
-The detailed analysis and supporting screenshots are available in the
-[incident report](docs/incident-report.md).
-
-## Completed Scenario: Automated SSH Containment
+### 02 · Automated SSH containment
 
 The second scenario extended the SSH detection with a time-limited Wazuh
 Active Response. When rule `5763` detected brute-force activity, the
 `firewall-drop` action blocked `10.77.0.10` on the monitored endpoint for 180
 seconds.
 
-| Stage | Rule | Result |
-| --- | ---: | --- |
-| Detection | `5763` | SSH brute-force activity identified |
-| Containment | `651` | Source host blocked by `firewall-drop` |
-| Recovery | `652` | Source host automatically unblocked |
+The dashboard recorded the block under rule `651` and the automatic unblock
+under rule `652`. During containment, ICMP traffic had 100% packet loss and
+SSH/22 timed out; both recovered without a manual firewall change. The observed
+block interval was about 182 seconds. [Read the response report and view the
+evidence](docs/incident-response-02.md).
 
-During containment, ICMP traffic had 100% packet loss and SSH/22 timed out.
-After the timeout, ICMP and SSH connectivity returned without manual firewall
-changes.
-
-![Wazuh automated response lifecycle](docs/images/incident-02/07-full-response-lifecycle.png)
-
-The configuration, validation steps, and response analysis are documented in
-the [Active Response report](docs/incident-response-02.md).
-
-## Completed Scenario: Windows Authentication Correlation
+### 03 · Windows authentication correlation
 
 On December 2, 2026, the `soc-windows` agent reported repeated failed Windows
 logons. Wazuh displayed individual alerts under rule `60122` and one correlated
@@ -159,55 +108,37 @@ so this evidence describes a local controlled test, not a remote intrusion.
 The [Windows authentication report](docs/incident-03-windows-authentication.md)
 records the fields, rule metadata, screenshots, and limits of the finding.
 
-The discussion also reported PowerShell/Sysmon, Defender/EICAR, and vulnerability
-management exercises. Their supporting screenshots and configuration were not
-present in the reviewed chat, so they are not claimed as verified outcomes here.
+## What this project demonstrates
 
-## Skills Demonstrated
+- Collecting Linux and Windows authentication telemetry with Wazuh agents.
+- Correlating related alerts into an incident timeline and checking the
+  underlying event fields before drawing a conclusion.
+- Validating both the enforcement and the automatic rollback of a timed
+  endpoint response.
+- Keeping the test network and its outbound NAT path explicit in the lab design.
 
-- VirtualBox network segmentation and virtual machine configuration.
-- Linux static network configuration and basic SSH hardening.
-- Host firewall configuration with UFW.
-- Wazuh agent enrollment and endpoint monitoring.
-- Windows failed-logon triage and custom-rule correlation.
-- SIEM filtering, alert triage, and event correlation.
-- Rule-driven containment with Wazuh Active Response.
-- Verification of temporary firewall enforcement and automatic rollback.
-- Interpretation of SSH and PAM authentication telemetry.
-- MITRE ATT&CK mapping and incident documentation.
-- Evidence collection and validation of investigation findings.
+## Explore the repository
 
-## Repository Structure
+| Resource | What it contains |
+| --- | --- |
+| [Lab setup](docs/setup.md) | VM roles, network configuration, and addressing |
+| [SSH detection report](docs/incident-report.md) | Authentication evidence and rule analysis |
+| [Active Response report](docs/incident-response-02.md) | Block, recovery, and connectivity checks |
+| [Windows authentication report](docs/incident-03-windows-authentication.md) | Custom-rule evidence and its limits |
+| [Screenshots](docs/images/) | Selected Wazuh evidence organized by investigation |
+| [Scenario procedures](scenarios/) | Controlled SSH test instructions |
+| [Guest configuration](guest-config/) | Network files used inside the VMs |
 
-```text
-README.md                      Project overview and results
-docs/setup.md                  Lab configuration overview
-docs/incident-report.md        Analysis of the first detection scenario
-docs/incident-response-02.md   Automated response validation report
-docs/incident-03-windows-authentication.md   Windows logon correlation report
-docs/images/                   Selected Wazuh evidence
-guest-config/                  Network configuration used inside the VMs
-scenarios/                     Controlled test procedures
-scripts/                       Host-side helper scripts and usage notes
-```
+## Reproduce safely
 
-## Reproducing the Lab
+1. Follow the [setup guide](docs/setup.md) and take baseline snapshots.
+2. Verify the endpoint agent for the chosen scenario. Only `SOC-Wazuh` should
+   have the outbound NAT route described in the setup guide.
+3. Use the bounded [SSH authentication test](scenarios/01-ssh-auth-failures/README.md).
+4. Review the extra safeguards before the
+   [Active Response test](scenarios/02-ssh-active-response/README.md).
 
-1. Review the [setup documentation](docs/setup.md).
-2. Create the lab VMs and connect their `soc-lab` internal adapters. Wazuh may
-   also use a separate outbound NAT adapter as described in the setup guide.
-3. Apply the guest network configurations from `guest-config/`.
-4. Confirm that only `SOC-Wazuh` has a default route through NAT; the other lab
-   VMs have no external network adapter.
-5. Start the endpoint VM for the chosen scenario and verify its Wazuh agent is active.
-6. Take baseline snapshots before generating test activity.
-7. Follow the
-   [SSH authentication failure scenario](scenarios/01-ssh-auth-failures/README.md).
-8. Review the additional safety requirements before running the
-   [SSH Active Response scenario](scenarios/02-ssh-active-response/README.md).
-
-The scripts in `scripts/` are documented helper tools. They do not replace the
-manual setup and verification steps.
+The helper scripts in [`scripts/`](scripts/) do not replace the manual checks.
 
 ## Safety and Authorization
 
@@ -220,13 +151,11 @@ All activity documented in this repository was performed against systems owned
 and controlled by the lab operator. The scripts and scenarios must not be used
 against external or unauthorized systems.
 
-## Planned Improvements
+## Next evidence to add
 
-- Replace any remaining default credentials with unique passwords.
-- Configure SSH key-based authentication.
-- Disable SSH password authentication.
-- Repeat the authentication scenario after hardening and compare the alerts.
-- Add a Wazuh File Integrity Monitoring scenario.
-- Add a controlled valid-account detection scenario.
-- Test Active Response allowlisting and false-positive handling.
-- Create a concise incident-response checklist for future investigations.
+- Archive the exact XML for Windows rule `100101` and a repeatable test procedure.
+- Review the PowerShell/Sysmon, Defender/EICAR, and vulnerability-management
+  exercises mentioned in the lab discussion. Their evidence was not available
+  in the reviewed chat, so they are not presented as verified outcomes here.
+- Test Active Response allowlisting and false-positive handling, then compare
+  alerts after SSH hardening.
