@@ -14,6 +14,9 @@ to practice SOC analysis on systems controlled by the lab operator.
 | SSH authentication | 12 controlled failures produced individual alerts and a level-10 brute-force alert (`5763`). | [Incident 01](docs/incident-report.md) |
 | Automated containment | Wazuh logged a block (`651`) and automatic unblock (`652`); the observed interval was about 182 seconds. | [Incident 02](docs/incident-response-02.md) |
 | Windows authentication | Local failed logons produced individual alerts (`60122`) and one level-10 correlation alert (`100101`). | [Incident 03](docs/incident-03-windows-authentication.md) |
+| Suspicious PowerShell | A controlled `-EncodedCommand` test produced a Sysmon event and a level-12 Wazuh alert (`92057`). | [Incident 04](docs/incident-04-suspicious-powershell.md) |
+| Antivirus telemetry | Defender reported the harmless EICAR test file; Wazuh displayed the event and a quarantine action. | [Incident 07](docs/incident-07-malware-detection.md) |
+| Vulnerability inventory | Wazuh displayed package-to-CVE matches for both the Linux target and Windows endpoint. | [Incident 08](docs/incident-08-vulnerability-management.md) |
 
 **Featured evidence — the full Active Response lifecycle:** detection, block,
 and unblock appear together in the Wazuh dashboard.
@@ -45,6 +48,7 @@ flowchart LR
     T -->|"System and SSH logs"| LA
     LA -->|"Events"| W
     X -->|"Windows Security events"| WA
+    X -->|"Sysmon and Defender events"| WA
     WA -->|"Events"| W
     W -->|"Alerts and correlation"| D
 ```
@@ -108,6 +112,31 @@ so this evidence describes a local controlled test, not a remote intrusion.
 The [Windows authentication report](docs/incident-03-windows-authentication.md)
 records the fields, rule metadata, screenshots, and limits of the finding.
 
+### 04 · Suspicious PowerShell
+
+A controlled PowerShell command with `-EncodedCommand` appeared in the
+`soc-windows` Sysmon telemetry. Wazuh showed a generic process event and a
+level-12 alert under rule `92057`, mapped to MITRE ATT&CK `T1059.001`.
+The [PowerShell report](docs/incident-04-suspicious-powershell.md) includes
+the query, event details, and limits; the screenshots do not prove malicious
+intent or establish the decoded script.
+
+### 07 · Defender and EICAR detection
+
+The Windows endpoint generated a **harmless EICAR antivirus test**. Defender
+recorded the file path, Wazuh ingested the event, and a separate event showed
+the `Quarantine` action. The [antivirus report](docs/incident-07-malware-detection.md)
+documents the observed fields. It is not evidence that the lab captured or
+executed real malware.
+
+### 08 · Vulnerability inventory
+
+Wazuh's Vulnerability Detection inventory listed package-to-CVE matches for
+both `soc-target` and `soc-windows`. The
+[vulnerability report](docs/incident-08-vulnerability-management.md) shows
+selected package versions, a CVE detail view, and the limits of inventory
+matching. No remediation or exploitability validation is claimed.
+
 ## What this project demonstrates
 
 - Collecting Linux and Windows authentication telemetry with Wazuh agents.
@@ -116,6 +145,9 @@ records the fields, rule metadata, screenshots, and limits of the finding.
 - Validating both the enforcement and the automatic rollback of a timed
   endpoint response.
 - Keeping the test network and its outbound NAT path explicit in the lab design.
+- Tracing Windows process and antivirus events from the endpoint into Wazuh.
+- Reviewing vulnerability inventory without treating every CVE match as a
+  confirmed exploitable exposure.
 
 ## Explore the repository
 
@@ -125,6 +157,9 @@ records the fields, rule metadata, screenshots, and limits of the finding.
 | [SSH detection report](docs/incident-report.md) | Authentication evidence and rule analysis |
 | [Active Response report](docs/incident-response-02.md) | Block, recovery, and connectivity checks |
 | [Windows authentication report](docs/incident-03-windows-authentication.md) | Custom-rule evidence and its limits |
+| [PowerShell report](docs/incident-04-suspicious-powershell.md) | Sysmon process event and encoded-command alert |
+| [Antivirus report](docs/incident-07-malware-detection.md) | Defender and EICAR test evidence |
+| [Vulnerability report](docs/incident-08-vulnerability-management.md) | Linux and Windows CVE inventory evidence |
 | [Screenshots](docs/images/) | Selected Wazuh evidence organized by investigation |
 | [Scenario procedures](scenarios/) | Controlled SSH test instructions |
 | [Guest configuration](guest-config/) | Network files used inside the VMs |
@@ -154,8 +189,9 @@ against external or unauthorized systems.
 ## Next evidence to add
 
 - Archive the exact XML for Windows rule `100101` and a repeatable test procedure.
-- Review the PowerShell/Sysmon, Defender/EICAR, and vulnerability-management
-  exercises mentioned in the lab discussion. Their evidence was not available
-  in the reviewed chat, so they are not presented as verified outcomes here.
+- Archive the exact PowerShell test command, rule XML, and repeatable procedure.
+- Record the complete Defender/EICAR event timeline and exact Wazuh rule IDs.
+- Validate selected CVE matches against installed packages and document
+  prioritization and remediation decisions.
 - Test Active Response allowlisting and false-positive handling, then compare
   alerts after SSH hardening.
