@@ -2,14 +2,11 @@
 
 ## Summary
 
-On December 2, 2026, the controlled `soc-windows` endpoint generated a
-PowerShell process event containing `-EncodedCommand`. Sysmon recorded the
-process, and Wazuh raised rule `92057` at level 12. The visible event also
-shows a child `whoami.exe` process. This demonstrates telemetry and detection
-for this lab command, not malicious execution or a general detection rate.
+On December 2, 2026, `soc-windows` ran an encoded PowerShell command.
+Sysmon recorded the process, and Wazuh raised rule `92057` at level 12.
+The child process was `whoami.exe`.
 
-The screenshots were reviewed on December 3. Times below are dashboard
-display times; their time zone is not established by the images.
+Times below are dashboard display times.
 
 ## Evidence
 
@@ -21,11 +18,16 @@ at 19:27:49 on December 2.
 
 ![PowerShell query and two Wazuh events](images/incident-04/01-wazuh-query.png)
 
-The event details show the PowerShell command line beginning with
-`-NoProfile -EncodedCommand`, the `soc-windows` agent, and the executable
-path. Another Sysmon process event shows `whoami.exe` with this PowerShell
-process as its parent. The full decoded script is not established by these
-screenshots.
+The saved parent command line contains this invocation:
+
+```powershell
+powershell.exe -NoProfile -EncodedCommand dwBoAG8AYQBtAGkA
+```
+
+PowerShell decodes the Base64 argument as UTF-16LE text: `whoami`. The
+Sysmon process details show `whoami.exe` as a child of PowerShell, confirming
+that the command ran in the test. The complete executable path and other
+process fields are visible in the event details.
 
 ![Encoded PowerShell command in event details](images/incident-04/02-encoded-command.png)
 
@@ -34,10 +36,12 @@ command. Wazuh labels it with MITRE ATT&CK `T1059.001` and level 12.
 
 ![Wazuh detection rule and MITRE mapping](images/incident-04/03-detection-rule.png)
 
-## Assessment and limits
+## Analyst takeaway
 
-The endpoint-to-Wazuh path worked for this controlled test, and the alert is
-visible in Threat Hunting. Encoded PowerShell is a detection clue, not proof
-of compromise. The exact test command, its decoded content, the rule XML,
-and a repeatable procedure are not archived here. No claim is made about
-coverage of other PowerShell behaviors or false-positive rates.
+The encoded command triggered a specific alert while the underlying Sysmon
+event preserved the parent and child process relationship. I would decode
+the command, inspect its child processes, and compare the action with the
+user's expected work before escalating. In this case the decoded action was
+`whoami`; the useful result is the detection path and process context, not a
+malware finding. A repeatable test script and the Wazuh rule's source XML
+are still absent from the repo.

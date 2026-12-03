@@ -1,0 +1,11 @@
+<!-- Transcribed from a SOC-Wazuh terminal view of /var/ossec/etc/rules/local_rules.xml. -->
+<group name="windows,authentication_failed,">
+  <rule id="100101" level="10" frequency="3" timeframe="60">
+    <if_matched_sid>60122</if_matched_sid>
+    <same_field>win.eventdata.targetUserName</same_field>
+    <description>Multiple failed Windows login</description>
+    <mitre>
+      <id>T1110.001</id>
+    </mitre>
+  </rule>
+</group>

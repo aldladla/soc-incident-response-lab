@@ -1,197 +1,137 @@
 # SOC Incident Response Lab
 
-**A four-VM Wazuh lab that follows security events from endpoint telemetry to
-investigation and a timed response.** Built with VirtualBox, Linux, and Windows
-to practice SOC analysis on systems controlled by the lab operator.
+I built a four-VM lab to follow security events from an endpoint to a Wazuh
+alert, investigate the underlying log, and test a timed response. The lab
+combines Ubuntu, Windows 11, Sysmon, Defender, and Wazuh on a private
+VirtualBox network. **All scenarios below are controlled exercises on systems
+owned by the lab operator; they are not records of an external intrusion.**
 
-[Results](#results-at-a-glance) · [Investigations](#documented-investigations) ·
-[Architecture](#lab-architecture) · [Setup](docs/setup.md)
+## Technologies
 
-## Results at a glance
-
-| Investigation | Observed result | Evidence |
-| --- | --- | --- |
-| SSH authentication | 12 controlled failures produced individual alerts and a level-10 brute-force alert (`5763`). | [Incident 01](docs/incident-report.md) |
-| Automated containment | Wazuh logged a block (`651`) and automatic unblock (`652`); the observed interval was about 182 seconds. | [Incident 02](docs/incident-response-02.md) |
-| Windows authentication | Local failed logons produced individual alerts (`60122`) and one level-10 correlation alert (`100101`). | [Incident 03](docs/incident-03-windows-authentication.md) |
-| Suspicious PowerShell | A controlled `-EncodedCommand` test produced a Sysmon event and a level-12 Wazuh alert (`92057`). | [Incident 04](docs/incident-04-suspicious-powershell.md) |
-| Antivirus telemetry | Defender reported the harmless EICAR test file; Wazuh displayed the event and a quarantine action. | [Incident 07](docs/incident-07-malware-detection.md) |
-| Vulnerability inventory | Wazuh displayed package-to-CVE matches for both the Linux target and Windows endpoint. | [Incident 08](docs/incident-08-vulnerability-management.md) |
-
-**Featured evidence — the full Active Response lifecycle:** detection, block,
-and unblock appear together in the Wazuh dashboard.
-
-![Wazuh detection, automatic block, and unblock](docs/images/incident-02/07-full-response-lifecycle.png)
-
-These are controlled lab tests, not observations of an external intrusion.
+Wazuh · Sysmon · Windows 11 · Microsoft Defender Antivirus · Ubuntu ·
+Kali Linux · VirtualBox · MITRE ATT&CK
 
 ## Lab Architecture
 
-| Virtual machine | Role | IP address |
+| VM | Role | Lab IP |
 | --- | --- | --- |
-| `SOC-Kali` | Controlled security testing and event generation | `10.77.0.10` |
-| `SOC-Target` | Monitored Ubuntu Server and SSH service | `10.77.0.20` |
-| `SOC-Wazuh` | SIEM manager, indexer, dashboard, and log analysis | `10.77.0.30` |
-| `SOC-Windows` | Monitored Windows endpoint and authentication events | `10.77.0.40` |
+| `SOC-Kali` | Generates bounded test activity | `10.77.0.10` |
+| `SOC-Target` | Ubuntu SSH target with Wazuh agent | `10.77.0.20` |
+| `SOC-Wazuh` | Manager, indexer, dashboard | `10.77.0.30` |
+| `SOC-Windows` | Windows endpoint with Sysmon, Defender, and Wazuh agent | `10.77.0.40` |
 
 ```mermaid
 flowchart LR
-    K["SOC-Kali<br/>10.77.0.10"]
-    T["SOC-Target<br/>10.77.0.20"]
-    LA["Linux Wazuh agent"]
-    WA["Windows Wazuh agent"]
-    W["SOC-Wazuh<br/>10.77.0.30"]
-    X["SOC-Windows<br/>10.77.0.40"]
-    D["Analyst Dashboard"]
-
-    K -->|"Controlled SSH activity"| T
-    T -->|"System and SSH logs"| LA
-    LA -->|"Events"| W
-    X -->|"Windows Security events"| WA
-    X -->|"Sysmon and Defender events"| WA
-    WA -->|"Events"| W
-    W -->|"Alerts and correlation"| D
+    K["SOC-Kali"] -->|"SSH test"| T["SOC-Target"]
+    T -->|"Linux logs"| W["SOC-Wazuh"]
+    X["SOC-Windows"] -->|"Security, Sysmon, Defender events"| W
+    W --> D["Wazuh dashboard"]
 ```
 
-All four virtual machines use the VirtualBox Internal Network `soc-lab`.
-Only `SOC-Wazuh` has outbound NAT on `eth1`; `eth0` stays on `soc-lab`.
-There is no VirtualBox port forwarding. NAT can still reach other networks
-outbound, so the Wazuh VM is not fully isolated.
+The VMs communicate over VirtualBox Internal Network `soc-lab`
+(`10.77.0.0/24`). Only `SOC-Wazuh` has a second, outbound NAT adapter;
+there is no port forwarding. [Network setup](docs/setup.md).
 
-## Security Controls
+I kept event generation inside this subnet. The SSH script checks both
+addresses and stops if Kali has a default route. The Ubuntu target rejects
+direct root SSH logins; its firewall permits SSH from the lab subnet.
+Baseline VM snapshots provide a way to restore the test environment.
 
-The environment was configured with the following controls:
+## Security Scenarios
 
-- Static IP addressing on the dedicated `10.77.0.0/24` lab subnet.
-- VirtualBox internal network `soc-lab` for communication between lab VMs.
-- A separate NAT adapter on `SOC-Wazuh` for outbound traffic, without port forwarding.
-- UFW permits SSH access only from the internal lab subnet.
-- Direct SSH root login is disabled on the Ubuntu target.
-- Wazuh agents forward endpoint telemetry from the monitored lab VMs.
-- Baseline snapshots allow the environment to be restored after testing.
-- VM startup is controlled to account for the host's 16 GB RAM limit.
+| # | Scenario | What I observed | Report |
+| --- | --- | --- | --- |
+| 01 | SSH Brute Force | Twelve failed logons produced individual alerts and one level-10 correlation alert (`5763`). | [Investigation](docs/incident-report.md) |
+| 02 | Automated Active Response | Wazuh blocked the test IP (`651`) and unblocked it (`652`) about 182 seconds later. | [Investigation](docs/incident-response-02.md) |
+| 03 | Windows Authentication | Failed local logons triggered my rule `100101` at level 10. | [Investigation](docs/incident-03-windows-authentication.md) |
+| 04 | Suspicious PowerShell | Sysmon recorded an encoded `whoami` command; Wazuh raised rule `92057` at level 12. | [Investigation](docs/incident-04-suspicious-powershell.md) |
+| 05 | Malware Detection | Defender detected the harmless EICAR test file, and Wazuh received the quarantine event. | [Investigation](docs/incident-05-malware-detection.md) |
+| 06 | Vulnerability Management | Wazuh matched endpoint inventory to CVEs; a separate BitLocker check found protection off on Windows. | [Investigation](docs/incident-06-vulnerability-management.md) |
 
-## Documented investigations
+For each scenario I started with the endpoint event, found its Wazuh alert,
+and checked the fields that explain the rule: source and username for logons,
+parent and child process for PowerShell, Defender action for EICAR, and
+package version for a CVE match. I kept the original screenshots beside the
+case reports so the conclusion can be checked against the event.
 
-Each case links to its evidence and limitations. The summaries below describe
-what was observed in the lab, not a general detection guarantee.
+## Key Results
 
-### 01 · SSH authentication failures
+- **Response time:** the measured block started 1.024 seconds after the SSH
+  alert and ended about 182 seconds later. ICMP and SSH failed during the
+  block and recovered after the automatic unblock.
+- **Custom detection:** rule `100101` correlates three Windows failed-logon
+  alerts for the same username within 60 seconds. The
+  [rule XML](guest-config/wazuh/windows-auth-correlation.xml) is transcribed
+  from the saved terminal view.
+  In the recorded exercise, individual failures appeared at 15:55:32.488
+  and 15:55:34.306, followed by the level-10 correlation at 15:55:36.752.
+  The source address was `127.0.0.1`, which helped classify the test as a
+  local logon sequence.
+- **Endpoint visibility:** Sysmon and Defender events from `SOC-Windows`
+  reached the same Wazuh dashboard used for Linux authentication events.
+  The PowerShell query returned a process event (`67027`) and an encoded
+  command alert (`92057`); decoding the argument yielded `whoami`.
+  Defender then provided separate detection and quarantine records for
+  the EICAR test file at `C:\Users\Public\eicar.com`.
+- **Inventory review:** the vulnerability dashboard showed a general
+  865-hit view with visible `soc-target` rows, plus a separate Windows CVE
+  entry. That number is not a verified Linux-only count.
+  The Windows detail listed `CVE-2026-45585` with CVSS 3.1 base score `6.8`;
+  I treated it as a lead for package and configuration review.
+- **Configuration finding:** BitLocker on the Windows OS volume reported
+  `100.0%` encrypted but `Protection Off` and `Key Protectors: None Found`.
+  I recorded this separately from CVE matches because it needs a different
+  verification and remediation path.
 
-`SOC-Kali` generated exactly 12 failed SSH logons against `SOC-Target`. Wazuh
-recorded 11 individual alerts under rule `5760` and one correlated brute-force
-alert under rule `5763` (level 10). No successful authentication was observed
-in that test. [Read the investigation and view the evidence](docs/incident-report.md).
+| SSH response event | Dashboard time | Rule |
+| --- | --- | ---: |
+| Correlated detection | 21:53:13.393 | `5763` |
+| Firewall block | 21:53:14.417 | `651` |
+| Automatic unblock | 21:56:16.320 | `652` |
 
-### 02 · Automated SSH containment
+**Detection → block → unblock** in Wazuh:
 
-The second scenario extended the SSH detection with a time-limited Wazuh
-Active Response. When rule `5763` detected brute-force activity, the
-`firewall-drop` action blocked `10.77.0.10` on the monitored endpoint for 180
-seconds.
+![SSH detection and full Active Response lifecycle](docs/images/incident-02/07-full-response-lifecycle.png)
 
-The dashboard recorded the block under rule `651` and the automatic unblock
-under rule `652`. During containment, ICMP traffic had 100% packet loss and
-SSH/22 timed out; both recovered without a manual firewall change. The observed
-block interval was about 182 seconds. [Read the response report and view the
-evidence](docs/incident-response-02.md).
+**Encoded PowerShell command** in Threat Hunting:
 
-### 03 · Windows authentication correlation
+![PowerShell process and Wazuh alert](docs/images/incident-04/01-wazuh-query.png)
 
-On December 2, 2026, the `soc-windows` agent reported repeated failed Windows
-logons. Wazuh displayed individual alerts under rule `60122` and one correlated
-alert under custom rule `100101` (level 10, frequency 3). The observed sequence
-contains failures at 15:55:32.488 and 15:55:34.306, followed by the correlated
-alert at 15:55:36.752. These are dashboard display times; their time zone is
-not established by the screenshots.
+**CVE detail** from the Windows inventory:
 
-![Windows failed-logon alerts and correlated rule](docs/images/incident-03/03-correlation-timeline.png)
+![Windows vulnerability detail](docs/images/incident-06/03-cve-details.png)
 
-The underlying event details show source address `127.0.0.1` and logon type 2,
-so this evidence describes a local controlled test, not a remote intrusion.
-The [Windows authentication report](docs/incident-03-windows-authentication.md)
-records the fields, rule metadata, screenshots, and limits of the finding.
+## Skills Developed
 
-### 04 · Suspicious PowerShell
+| Skill | Applied in this lab |
+| --- | --- |
+| SIEM and log analysis | Traced Linux and Windows endpoint events into Wazuh |
+| Detection engineering | Wrote rule `100101` with a time window and same-user correlation |
+| Threat hunting | Queried Wazuh by agent, rule ID, and PowerShell command line |
+| Endpoint investigation | Compared Sysmon process ancestry with Defender actions |
+| Incident response | Checked the block and automatic rollback of `firewall-drop` |
+| Vulnerability management | Reviewed package versions, CVE details, and BitLocker state |
+| MITRE ATT&CK | Mapped password guessing and PowerShell execution alerts |
 
-A controlled PowerShell command with `-EncodedCommand` appeared in the
-`soc-windows` Sysmon telemetry. Wazuh showed a generic process event and a
-level-12 alert under rule `92057`, mapped to MITRE ATT&CK `T1059.001`.
-The [PowerShell report](docs/incident-04-suspicious-powershell.md) includes
-the query, event details, and limits; the screenshots do not prove malicious
-intent or establish the decoded script.
+## Setup & Documentation
 
-### 07 · Defender and EICAR detection
-
-The Windows endpoint generated a **harmless EICAR antivirus test**. Defender
-recorded the file path, Wazuh ingested the event, and a separate event showed
-the `Quarantine` action. The [antivirus report](docs/incident-07-malware-detection.md)
-documents the observed fields. It is not evidence that the lab captured or
-executed real malware.
-
-### 08 · Vulnerability inventory
-
-Wazuh's Vulnerability Detection inventory listed package-to-CVE matches for
-both `soc-target` and `soc-windows`. The
-[vulnerability report](docs/incident-08-vulnerability-management.md) shows
-selected package versions, a CVE detail view, and the limits of inventory
-matching. No remediation or exploitability validation is claimed.
-
-## What this project demonstrates
-
-- Collecting Linux and Windows authentication telemetry with Wazuh agents.
-- Correlating related alerts into an incident timeline and checking the
-  underlying event fields before drawing a conclusion.
-- Validating both the enforcement and the automatic rollback of a timed
-  endpoint response.
-- Keeping the test network and its outbound NAT path explicit in the lab design.
-- Tracing Windows process and antivirus events from the endpoint into Wazuh.
-- Reviewing vulnerability inventory without treating every CVE match as a
-  confirmed exploitable exposure.
-
-## Explore the repository
-
-| Resource | What it contains |
+| Resource | Contents |
 | --- | --- |
 | [Lab setup](docs/setup.md) | VM roles, network configuration, and addressing |
-| [SSH detection report](docs/incident-report.md) | Authentication evidence and rule analysis |
-| [Active Response report](docs/incident-response-02.md) | Block, recovery, and connectivity checks |
-| [Windows authentication report](docs/incident-03-windows-authentication.md) | Custom-rule evidence and its limits |
-| [PowerShell report](docs/incident-04-suspicious-powershell.md) | Sysmon process event and encoded-command alert |
-| [Antivirus report](docs/incident-07-malware-detection.md) | Defender and EICAR test evidence |
-| [Vulnerability report](docs/incident-08-vulnerability-management.md) | Linux and Windows CVE inventory evidence |
-| [Screenshots](docs/images/) | Selected Wazuh evidence organized by investigation |
-| [Scenario procedures](scenarios/) | Controlled SSH test instructions |
-| [Guest configuration](guest-config/) | Network files used inside the VMs |
+| [Rule `100101`](guest-config/wazuh/windows-auth-correlation.xml) | Custom failed-logon correlation XML |
+| [SSH test](scenarios/01-ssh-auth-failures/README.md) | Bounded event generation |
+| [Active Response test](scenarios/02-ssh-active-response/README.md) | Timed block and recovery procedure |
+| [Windows authentication](docs/incident-03-windows-authentication.md) | Event timeline and custom rule |
+| [PowerShell investigation](docs/incident-04-suspicious-powershell.md) | Encoded command and Sysmon process chain |
+| [Defender investigation](docs/incident-05-malware-detection.md) | EICAR detection and quarantine event |
+| [Vulnerability review](docs/incident-06-vulnerability-management.md) | CVE inventory and BitLocker check |
+| [Screenshots](docs/images/) | Evidence grouped by scenario |
 
-## Reproduce safely
+The SSH test script is restricted to source `10.77.0.10` and destination
+`10.77.0.20`; it stops if it detects a default route. Review the
+[setup guide](docs/setup.md) before reproducing a scenario.
 
-1. Follow the [setup guide](docs/setup.md) and take baseline snapshots.
-2. Verify the endpoint agent for the chosen scenario. Only `SOC-Wazuh` should
-   have the outbound NAT route described in the setup guide.
-3. Use the bounded [SSH authentication test](scenarios/01-ssh-auth-failures/README.md).
-4. Review the extra safeguards before the
-   [Active Response test](scenarios/02-ssh-active-response/README.md).
-
-The helper scripts in [`scripts/`](scripts/) do not replace the manual checks.
-
-## Safety and Authorization
-
-The event-generation script is intentionally restricted to source
-`10.77.0.10` and destination `10.77.0.20`. It stops when a default route is
-detected and performs exactly 12 attempts. These safeguards should not be
-removed.
-
-All activity documented in this repository was performed against systems owned
-and controlled by the lab operator. The scripts and scenarios must not be used
-against external or unauthorized systems.
-
-## Next evidence to add
-
-- Archive the exact XML for Windows rule `100101` and a repeatable test procedure.
-- Archive the exact PowerShell test command, rule XML, and repeatable procedure.
-- Record the complete Defender/EICAR event timeline and exact Wazuh rule IDs.
-- Validate selected CVE matches against installed packages and document
-  prioritization and remediation decisions.
-- Test Active Response allowlisting and false-positive handling, then compare
-  alerts after SSH hardening.
+The reports identify what still needs direct verification: a complete
+Defender action timeline, repeatable PowerShell and EICAR procedures, and
+package-level review of selected CVEs. No additional scenario is needed to
+make those checks.

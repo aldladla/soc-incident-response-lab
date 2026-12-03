@@ -2,15 +2,13 @@
 
 ## Summary
 
-On December 2, 2026, the lab's `soc-windows` Wazuh agent (`10.77.0.40`)
-reported failed Windows logons. The dashboard showed individual alerts under
-rule `60122` and one correlated alert under custom rule `100101`. This was a
-controlled lab observation. The event-detail screenshot records `127.0.0.1`
-as the source address, so it does not demonstrate a remote attack.
+On December 2, 2026, the `soc-windows` Wazuh agent (`10.77.0.40`) reported
+failed Windows logons. Individual alerts under rule `60122` led to one
+level-10 alert from my custom rule `100101`. The event source was `127.0.0.1`:
+this exercise tested local Windows authentication telemetry.
 
-The images below were selected from the December 3 documentation review.
-Times are transcribed as displayed in the dashboard; the screenshots do not
-establish a time zone.
+Times below are transcribed as displayed in the dashboard; its time zone is
+not shown in the saved images.
 
 ## Observed Sequence
 
@@ -32,12 +30,33 @@ correlated alert was:
 | 15:55:46.605 | `60122` | Another failed logon |
 
 The correlated alert appeared 4.264 seconds after the first listed failure.
-The screenshot also contains three earlier `60122` events around 01:17; it
-does not explain why those did not produce a visible `100101` alert.
 
 ![Individual and correlated Windows authentication alerts](images/incident-03/03-correlation-timeline.png)
 
 ## Rule and Event Details
+
+I added this group to `/var/ossec/etc/rules/local_rules.xml` on `SOC-Wazuh`:
+
+```xml
+<group name="windows,authentication_failed,">
+  <rule id="100101" level="10" frequency="3" timeframe="60">
+    <if_matched_sid>60122</if_matched_sid>
+    <same_field>win.eventdata.targetUserName</same_field>
+    <description>Multiple failed Windows login</description>
+    <mitre>
+      <id>T1110.001</id>
+    </mitre>
+  </rule>
+</group>
+```
+
+The rule uses frequency `3`, a 60-second window, and
+`win.eventdata.targetUserName` to group the `60122` alerts. The
+[rule XML](../guest-config/wazuh/windows-auth-correlation.xml) is a
+transcription of the custom group visible in the terminal view below. The
+default SSH example above it in that screenshot is not part of this rule.
+
+![Rule 100101 in local_rules.xml](images/incident-03/04-rule-source.png)
 
 The correlated alert detail displayed:
 
@@ -59,11 +78,11 @@ target username is not visible there.
 
 ![Windows authentication event fields](images/incident-03/02-authentication-event.png)
 
-## Assessment and Limits
+## Analyst takeaway
 
-The screenshots support a narrow result: Windows failed-logon telemetry reached
-Wazuh and a level-10 correlation alert was generated during the observed test.
-They do not show the exact XML definition of rule `100101`, its configured time
-window, the complete test procedure, or a successful remote intrusion. Those
-items need source configuration or additional evidence before the exercise can
-be reproduced or extended into a broader detection claim.
+The rule grouped repeated failures for one account instead of making the
+analyst inspect each `4625` event separately. For triage, I would check the
+target username, logon type, source address, and whether a successful logon
+followed. Here the source address and logon type identify a local test; the
+saved evidence does not include a later successful logon or the full test
+procedure.
